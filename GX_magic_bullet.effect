@@ -1,0 +1,348 @@
+    uniform float4x4 ViewProj;
+uniform texture2d image;
+
+// ==========================================
+// 1. PRIMARY EXPOSURE & WHITE BALANCE
+// ==========================================
+uniform float Exposure_Stops<
+    string label = "Exposure (Stops)";
+    string widget_type = "slider";
+    float minimum = -3.0;
+    float maximum = 3.0;
+    float step = 0.02;
+> = 0.0;
+
+uniform float Temperature<
+    string label = "Color Temp (-Cool / +Warm)";
+    string widget_type = "slider";
+    float minimum = -1.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform float Tint<
+    string label = "Tint (-Green / +Magenta)";
+    string widget_type = "slider";
+    float minimum = -1.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform float Saturation<
+    string label = "Master Saturation";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 2.0;
+    float step = 0.01;
+> = 1.0;
+
+// ==========================================
+// 2. COLORISTA 3-WAY WHEELS (LIFT / GAMMA / GAIN)
+// ==========================================
+uniform float4 Lift_Color<
+    string label = "Lift (Shadows Tint)";
+    string widget_type = "color";
+> = {0.5, 0.5, 0.5, 1.0};
+
+uniform float Lift_Master<
+    string label = "Lift Master (Shadow Level)";
+    string widget_type = "slider";
+    float minimum = -0.25;
+    float maximum = 0.25;
+    float step = 0.005;
+> = 0.0;
+
+uniform float4 Gamma_Color<
+    string label = "Gamma (Midtones Tint)";
+    string widget_type = "color";
+> = {0.5, 0.5, 0.5, 1.0};
+
+uniform float Gamma_Master<
+    string label = "Gamma Master (Midtone Power)";
+    string widget_type = "slider";
+    float minimum = 0.5;
+    float maximum = 1.8;
+    float step = 0.01;
+> = 1.0;
+
+uniform float4 Gain_Color<
+    string label = "Gain (Highlights Tint)";
+    string widget_type = "color";
+> = {0.5, 0.5, 0.5, 1.0};
+
+uniform float Gain_Master<
+    string label = "Gain Master (Highlight Level)";
+    string widget_type = "slider";
+    float minimum = 0.5;
+    float maximum = 2.0;
+    float step = 0.01;
+> = 1.0;
+
+// ==========================================
+// 3. COSMO (SKIN TONE ISOLATION & SMOOTHING)
+// ==========================================
+uniform float Cosmo_Smooth<
+    string label = "Cosmo Skin Softening";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform float Cosmo_Warmth<
+    string label = "Cosmo Skin Warmth / Evenness";
+    string widget_type = "slider";
+    float minimum = -0.5;
+    float maximum = 0.5;
+    float step = 0.01;
+> = 0.0;
+
+// ==========================================
+// 4. MOJO (WARM/COOL CINEMA SEPARATION)
+// ==========================================
+uniform float Mojo_Balance<
+    string label = "Mojo Warm/Cool Split";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform float Mojo_Punch<
+    string label = "Mojo Contrast Punch";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+// ==========================================
+// 5. POP, DIFFUSION & VIGNETTE
+// ==========================================
+uniform float Pop_Clarity<
+    string label = "Pop (Micro-Contrast)";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform float Diffusion_Glow<
+    string label = "Diffusion / Highlight Halation";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform float Diffusion_Radius<
+    string label = "Diffusion / Pop Radius (px)";
+    string widget_type = "slider";
+    float minimum = 1.0;
+    float maximum = 20.0;
+    float step = 0.5;
+> = 6.0;
+
+uniform float Vignette_Amount<
+    string label = "Lens Vignette";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 1.0;
+    float step = 0.01;
+> = 0.0;
+
+uniform int View_Mode<
+    string label = "Diagnostic View";
+    string widget_type = "select";
+    int option_0_value = 0;
+    string option_0_label = "Final Graded Output";
+    int option_1_value = 1;
+    string option_1_label = "Cosmo Skin Matte";
+> = 0;
+
+uniform float2 uv_pixel_interval;
+
+sampler_state textureSampler {
+    Filter    = Linear;
+    AddressU  = Clamp;
+    AddressV  = Clamp;
+};
+
+struct VertData {
+    float4 pos : POSITION;
+    float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in) {
+    VertData v_out;
+    v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+    v_out.uv  = v_in.uv;
+    return v_out;
+}
+
+float3 mb_srgb_to_linear(float3 c) {
+    float3 low  = c / 12.92;
+    float3 base = max((c + float3(0.055, 0.055, 0.055)) / 1.055, float3(0.0, 0.0, 0.0));
+    float3 high = pow(base, float3(2.4, 2.4, 2.4));
+    return lerp(low, high, step(float3(0.04045, 0.04045, 0.04045), c));
+}
+
+float3 mb_linear_to_srgb(float3 c) {
+    float3 low  = c * 12.92;
+    float3 base = max(c, float3(0.0, 0.0, 0.0));
+    float3 high = 1.055 * pow(base, float3(0.41666667, 0.41666667, 0.41666667)) - float3(0.055, 0.055, 0.055);
+    return lerp(low, high, step(float3(0.0031308, 0.0031308, 0.0031308), c));
+}
+
+float mb_luma(float3 lin_c) {
+    return dot(lin_c, float3(0.2126, 0.7152, 0.0722));
+}
+
+// Vectorscope I-line skin tone detector (operates in gamma/sRGB space for perceptual hue accuracy)
+float mb_skin_mask(float3 srgb_c) {
+    float max_c = max(srgb_c.r, max(srgb_c.g, srgb_c.b));
+    float min_c = min(srgb_c.r, min(srgb_c.g, srgb_c.b));
+    float sat   = (max_c > 0.0001) ? ((max_c - min_c) / max_c) : 0.0;
+
+    // Skin tones sit along the warm orange/red I-axis (R > G > B) with moderate saturation
+    float r_dom = smoothstep(0.02, 0.12, srgb_c.r - srgb_c.g);
+    float g_dom = smoothstep(0.01, 0.10, srgb_c.g - srgb_c.b);
+    float sat_m = smoothstep(0.10, 0.25, sat) * (1.0 - smoothstep(0.65, 0.85, sat));
+    float lum_m = smoothstep(0.08, 0.20, max_c) * (1.0 - smoothstep(0.88, 0.98, min_c));
+
+    return saturate(r_dom * g_dom * sat_m * lum_m);
+}
+
+float4 PSMagicBullet(VertData v_in) : TARGET {
+    float4 src     = image.Sample(textureSampler, v_in.uv);
+    float3 v_zero  = float3(0.0, 0.0, 0.0);
+    float3 v_one   = float3(1.0, 1.0, 1.0);
+    float3 srgb_in = saturate(src.rgb);
+    float3 col     = mb_srgb_to_linear(srgb_in);
+
+    float2 px = uv_pixel_interval;
+    if (px.x <= 0.0 || px.y <= 0.0) {
+        px = float2(1.0 / 1920.0, 1.0 / 1080.0);
+    }
+
+    // 1. COSMO SKIN ISOLATION & SPATIAL BLUR (Pop / Diffusion / Cosmo)
+    float skin_matte = mb_skin_mask(srgb_in);
+    bool need_blur = (Cosmo_Smooth > 0.001) || (Pop_Clarity > 0.001) || (Diffusion_Glow > 0.001);
+
+    if (need_blur) {
+        float2 dirs[8];
+        dirs[0] = float2( 1.0,  0.0);
+        dirs[1] = float2(-1.0,  0.0);
+        dirs[2] = float2( 0.0,  1.0);
+        dirs[3] = float2( 0.0, -1.0);
+        dirs[4] = float2( 0.7071,  0.7071);
+        dirs[5] = float2(-0.7071,  0.7071);
+        dirs[6] = float2( 0.7071, -0.7071);
+        dirs[7] = float2(-0.7071, -0.7071);
+
+        float3 blur_sum   = col;
+        float  weight_sum = 1.0;
+        float3 halo_sum   = max(col - float3(0.65, 0.65, 0.65), v_zero);
+
+        for (int i = 0; i < 8; i++) {
+            float2 tap_uv  = v_in.uv + dirs[i] * px * Diffusion_Radius;
+            float4 tap_src = image.Sample(textureSampler, tap_uv);
+            float3 tap_lin = mb_srgb_to_linear(saturate(tap_src.rgb));
+
+            // Edge-preserving bilateral weight for Cosmo so eyelashes/jawlines don't smear
+            float diff_luma = abs(mb_luma(tap_lin) - mb_luma(col));
+            float w = exp(-diff_luma * 14.0) * tap_src.a;
+            blur_sum   += tap_lin * w;
+            weight_sum += w;
+
+            // Unweighted bright highlight extraction for Diffusion/Halation
+            halo_sum += max(tap_lin - float3(0.65, 0.65, 0.65), v_zero) * tap_src.a;
+        }
+
+        float3 edge_safe_blur = blur_sum / max(weight_sum, 0.0001);
+        float3 highlight_halo = halo_sum / 9.0;
+
+        // Apply Cosmo skin smoothing strictly inside the skin mask
+        if (Cosmo_Smooth > 0.001) {
+            col = lerp(col, edge_safe_blur, Cosmo_Smooth * skin_matte);
+        }
+
+        // Apply Pop (unsharp micro-contrast)
+        if (Pop_Clarity > 0.001) {
+            float3 detail = col - edge_safe_blur;
+            col = max(v_zero, col + detail * (Pop_Clarity * 1.35));
+        }
+
+        // Apply Diffusion (warm optical halation on specular highlights)
+        if (Diffusion_Glow > 0.001) {
+            float3 warm_halo = highlight_halo * float3(1.15, 1.02, 0.90);
+            col = col + warm_halo * (Diffusion_Glow * 1.5);
+        }
+    }
+
+    if (View_Mode == 1) {
+        return float4(skin_matte, skin_matte, skin_matte, src.a);
+    }
+
+    // 2. COSMO SKIN WARMTH / EVENING
+    if (abs(Cosmo_Warmth) > 0.001) {
+        float3 skin_shift = float3(1.0 + Cosmo_Warmth * 0.25, 1.0 + Cosmo_Warmth * 0.05, 1.0 - Cosmo_Warmth * 0.22);
+        col = lerp(col, col * skin_shift, skin_matte);
+    }
+
+    // 3. EXPOSURE & WHITE BALANCE
+    float exp_mult = pow(2.0, Exposure_Stops);
+    float3 wb_mult = float3(
+        1.0 + Temperature * 0.25 + Tint * 0.10,
+        1.0 - Tint * 0.15,
+        1.0 - Temperature * 0.25 + Tint * 0.10
+    );
+    col = max(v_zero, col * exp_mult * wb_mult);
+
+    // 4. COLORISTA 3-WAY WHEELS (LIFT / GAMMA / GAIN)
+    float3 lift_offset  = (Lift_Color.rgb - float3(0.5, 0.5, 0.5)) * 0.35 + float3(Lift_Master, Lift_Master, Lift_Master);
+    float3 gain_scale   = max((Gain_Color.rgb * 2.0) * Gain_Master, v_zero);
+    float3 gamma_power  = clamp(float3(1.0, 1.0, 1.0) / max((Gamma_Color.rgb * 2.0) * (1.0 / Gamma_Master), float3(0.15, 0.15, 0.15)), float3(0.25, 0.25, 0.25), float3(4.0, 4.0, 4.0));
+
+    // Apply Lift & Gain in linear light, then Gamma power curve
+    col = max(v_zero, col * gain_scale + lift_offset * (v_one - min(col, v_one)));
+    col = pow(max(col, v_zero), gamma_power);
+
+    // 5. MOJO (TEAL SHADOWS + WARM SKIN/HIGHLIGHTS + S-CURVE PUNCH)
+    if (Mojo_Balance > 0.001) {
+    float l = mb_luma(col);
+    float shadow_w = 1.0 - smoothstep(0.05, 0.45, l);
+    float warm_w   = max(skin_matte, smoothstep(0.35, 0.85, l));
+    float3 teal_tint = float3(0.82, 1.02, 1.16);
+    float3 gold_tint = float3(1.14, 1.02, 0.86);
+    float3 mojo_col = col;
+    mojo_col = lerp(mojo_col, mojo_col * teal_tint, shadow_w * Mojo_Balance * 0.75);
+    mojo_col = lerp(mojo_col, mojo_col * gold_tint, warm_w * Mojo_Balance * 0.65);
+    col = mojo_col;
+    }
+    if (Mojo_Punch > 0.001) {
+    // Filmic toe/shoulder S-curve in display space
+    float3 disp = saturate(mb_linear_to_srgb(col));
+    float3 s_curve = disp * disp * (float3(3.0, 3.0, 3.0) - 2.0 * disp);
+    disp = lerp(disp, s_curve, Mojo_Punch * 0.65);
+    col = mb_srgb_to_linear(disp);
+    }
+    // 6. MASTER SATURATION
+    float lum_final = mb_luma(col);
+    col = max(v_zero, lerp(float3(lum_final, lum_final, lum_final), col, Saturation));
+    // 7. LENS VIGNETTE
+    if (Vignette_Amount > 0.001) {
+    float2 centered = (v_in.uv - float2(0.5, 0.5)) * float2(1.414, 1.414);
+    float dist_sq   = dot(centered, centered);
+    float vig       = saturate(1.0 - dist_sq * Vignette_Amount * 0.55);
+    col *= vig;
+    }
+    float3 out_srgb = mb_linear_to_srgb(saturate(col));
+    return float4(out_srgb, src.a);
+    }
+    technique Draw {
+    pass {
+    vertex_shader = VSDefault(v_in);
+    pixel_shader  = PSMagicBullet(v_in);
+    }
+    }
